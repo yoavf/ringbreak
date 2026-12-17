@@ -10,6 +10,14 @@ on:
         description: 'Version to release (e.g., 1.0.0)'
         required: true
         type: string
+      signing_key:
+        description: 'Sparkle signing key. Use "legacy" only for the one-time key-rotation transition release.'
+        required: false
+        type: choice
+        options:
+          - current
+          - legacy
+        default: current
 
 env:
   APP_NAME: RingBreak
@@ -210,15 +218,36 @@ jobs:
       - name: Sign DMG for Sparkle updates
         id: sparkle_sign
         env:
-          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+          # "legacy" is used only for the one-time key-rotation transition release:
+          # it is signed with the previous key so already-installed builds (which
+          # still trust the old public key) accept it, while shipping the new public
+          # key so every later release is signed with the new key.
+          SIGNING_MODE: ${{ inputs.signing_key }}
+          KEY_CURRENT: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+          KEY_LEGACY: ${{ secrets.SPARKLE_PRIVATE_KEY_LEGACY }}
         run: |
+          if [ "$SIGNING_MODE" = "legacy" ]; then
+            SPARKLE_PRIVATE_KEY="$KEY_LEGACY"
+          else
+            SPARKLE_PRIVATE_KEY="$KEY_CURRENT"
+          fi
+
+          if [ -z "$SPARKLE_PRIVATE_KEY" ]; then
+            echo "::error::No Sparkle signing key available (SIGNING_MODE='${SIGNING_MODE}')"
+            exit 1
+          fi
+          if [ "$SIGNING_MODE" = "legacy" ] && [ "$SPARKLE_PRIVATE_KEY" = "$KEY_CURRENT" ]; then
+            echo "::error::Legacy signing requested but SPARKLE_PRIVATE_KEY_LEGACY is not configured"
+            exit 1
+          fi
+
           DMG_PATH="build/${APP_NAME}-${{ steps.version.outputs.version }}.dmg"
           # sign_update outputs: sparkle:edSignature=BASE64 length=SIZE
           # Extract just the base64 signature
           FULL_OUTPUT=$(/tmp/sparkle/bin/sign_update "$DMG_PATH" --ed-key-file <(echo -n "$SPARKLE_PRIVATE_KEY"))
           SIGNATURE=$(echo "$FULL_OUTPUT" | sed 's/sparkle:edSignature=\([^ ]*\).*/\1/')
           echo "signature=$SIGNATURE" >> $GITHUB_OUTPUT
-          echo "Sparkle signature generated: $SIGNATURE"
+          echo "Sparkle signature generated with '${SIGNING_MODE}' key: $SIGNATURE"
 
       - name: Generate appcast.xml
         run: |
