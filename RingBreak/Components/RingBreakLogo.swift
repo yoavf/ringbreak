@@ -30,7 +30,7 @@ struct RingBreakLogo: View {
            let nsImage = NSImage(contentsOfFile: path) {
             Image(nsImage: nsImage)
                 .resizable()
-                .aspectRatio(contentMode: .fit)
+                .scaledToFit()
                 .frame(height: height)
         }
     }

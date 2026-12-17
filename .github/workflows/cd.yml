@@ -22,7 +22,7 @@ permissions:
 jobs:
   build-and-release:
     name: Build, Sign, and Release DMG
-    runs-on: macos-14
+    runs-on: macos-15
 
     steps:
       - name: Checkout repository
